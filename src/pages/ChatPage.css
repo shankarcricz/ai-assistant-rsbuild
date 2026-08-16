@@ -1,0 +1,7 @@
+.chat-page {
+  padding: 28px 32px;
+  height: calc(100vh - 60px);
+  box-sizing: border-box;
+  max-width: 800px;
+  margin: 0 auto;
+}

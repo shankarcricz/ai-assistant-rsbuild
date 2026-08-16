@@ -1,0 +1,18 @@
+.dashboard-layout {
+  display: flex;
+  gap: 20px;
+  padding: 24px 28px;
+  height: 100vh;
+  box-sizing: border-box;
+}
+
+.dashboard-left {
+  flex: 0 0 400px;
+  display: flex;
+  align-items: flex-start;
+}
+
+.dashboard-right {
+  flex: 1;
+  min-width: 0;
+}
