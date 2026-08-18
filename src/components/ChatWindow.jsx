@@ -1,7 +1,7 @@
 import { useState, useRef, useEffect } from 'react';
 import './ChatWindow.css';
 
-const API_BASE = 'http://localhost:8000';
+const API_BASE = 'http://13.53.186.102:8000';
 
 const ChatWindow = () => {
   const [messages, setMessages] = useState([
