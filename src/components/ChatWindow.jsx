@@ -1,50 +1,76 @@
 import { useState, useRef, useEffect } from 'react';
 import './ChatWindow.css';
 
-const API_BASE = 'http://genai-lb-1254416538.eu-north-1.elb.amazonaws.com';
+const LOCAL_API_BASE = 'http://localhost:8000';
 
 const ChatWindow = () => {
-  const [messages, setMessages] = useState([
-    { role: 'bot', text: 'Hello! Ask me anything about your uploaded resume or job description.' }
-  ]);
   const [input, setInput] = useState('');
   const [loading, setLoading] = useState(false);
+  const [turns, setTurns] = useState([]); // { query, citations, answer, error }
   const bottomRef = useRef(null);
 
   useEffect(() => {
     bottomRef.current?.scrollIntoView({ behavior: 'smooth' });
-  }, [messages, loading]);
+  }, [turns, loading]);
 
-  const sendMessage = async () => {
-    const query = input.trim();
-    if (!query || loading) return;
-
-    setMessages(prev => [...prev, { role: 'user', text: query }]);
-    setInput('');
+  async function askQuestion(query) {
     setLoading(true);
+    // Add the new turn immediately so the question shows right away
+    setTurns((prev) => [...prev, { query, citations: [], answer: '', error: null }]);
+
+    const updateLastTurn = (patch) => {
+      setTurns((prev) => {
+        const next = [...prev];
+        next[next.length - 1] = { ...next[next.length - 1], ...patch };
+        return next;
+      });
+    };
 
     try {
-      const res = await fetch(`${API_BASE}/retrieve?query=${encodeURIComponent(query)}`);
-      const data = await res.json();
+      const res = await fetch(`${LOCAL_API_BASE}/retrieve?query=${encodeURIComponent(query)}`);
+      if (!res.ok) throw new Error(`Request failed: ${res.status}`);
 
-      // Handle the nested response shape: { status, response: { answer, citations } }
-      const responseBody = data.response ?? data;
-      const answer = responseBody.answer ?? responseBody ?? 'No response from server.';
-      const citations = responseBody.citations ?? [];
-      const query_classification = responseBody.query_classification ?? [];
+      const reader = res.body.getReader();
+      const decoder = new TextDecoder();
+      let buffer = '';
 
-      console.log('API response:', data);
+      while (true) {
+        const { done, value } = await reader.read();
+        if (done) break;
 
-      setMessages(prev => [
-        ...prev,
-        { role: 'bot', text: answer, citations, query_classification }
-      ]);
+        buffer += decoder.decode(value, { stream: true });
+
+        let boundary;
+        while ((boundary = buffer.indexOf('\n\n')) !== -1) {
+          const rawEvent = buffer.slice(0, boundary);
+          buffer = buffer.slice(boundary + 2);
+
+          if (rawEvent.startsWith('data: ')) {
+            const payload = JSON.parse(rawEvent.slice(6));
+
+            if (payload.type === 'citations') {
+              updateLastTurn({ citations: payload.results });
+            } else if (payload.type === 'answer') {
+              updateLastTurn({ answer: payload.results.answer });
+              setLoading(false);
+            } else if (payload.type === 'no_context') {
+              updateLastTurn({ answer: payload.results })
+              setLoading(false)
+            }
+          }
+        }
+      }
     } catch (err) {
-      console.error(err);
-      setMessages(prev => [...prev, { role: 'bot', text: '⚠️ Network error. Is the server running?' }]);
-    } finally {
+      updateLastTurn({ error: 'Something went wrong fetching your answer. Please try again.' });
       setLoading(false);
     }
+  }
+
+  const sendMessage = () => {
+    const query = input.trim();
+    if (!query || loading) return;
+    setInput('');
+    askQuestion(query);
   };
 
   const handleKeyDown = (e) => {
@@ -66,35 +92,53 @@ const ChatWindow = () => {
       </div>
 
       <div className="chat-messages">
-        {messages.map((msg, i) => (
-          <div key={i} className={`chat-bubble-wrap ${msg.role}`}>
-            <div className={`chat-bubble ${msg.role}`}>
-              <p className="query-classification"><b>Your Query Type: </b> {msg.query_classification}</p>
-              {/* Render answer text, preserving **bold** markdown-style */}
-              {msg.text && renderAnswer(msg.text)}
-
-              {/* Render citations if present */}
-              {msg.citations && msg.citations.length > 0 && (
-                <div className="citations">
-                  <p className="citations-title">📎 Sources</p>
-                  {msg.citations.map((c, idx) => (
-                    <div key={idx} className="citation-item">
-                      <span className="citation-source">{c.source_file}</span>
-                      <p className="citation-chunk">{c.chunk}</p>
-                    </div>
-                  ))}
-                </div>
-              )}
-            </div>
-          </div>
-        ))}
-        {loading && (
+        {turns.length === 0 && (
           <div className="chat-bubble-wrap bot">
-            <div className="chat-bubble bot typing">
-              <span></span><span></span><span></span>
+            <div className="chat-bubble bot">
+              Hello! Ask me anything about your uploaded resume or job description.
             </div>
           </div>
         )}
+
+        {turns.map((turn, i) => (
+          <div key={i} className="chat-turn">
+            <div className="chat-bubble-wrap user">
+              <div className="chat-bubble user">{turn.query}</div>
+            </div>
+
+            {turn.citations.length > 0 && (
+              <div className="citations-wrap">
+                <p className="citations-title">Retrieved Documents</p>
+                {turn.citations.map((citation) => (
+                  <div key={citation.id} className="citation-item">
+                    <span className="citation-source">{citation?.metadata?.source_file}</span>
+                    <p className="citation-chunk">{citation?.document}</p>
+                  </div>
+                ))}
+              </div>
+            )}
+
+            {turn.answer && (
+              <div className="answer">
+                <p className="answer-text">{renderAnswer(turn.answer)}</p>
+              </div>
+            )}
+
+            {turn.error && (
+              <div className="chat-bubble-wrap bot">
+                <div className="chat-bubble bot error">{turn.error}</div>
+              </div>
+            )}
+
+            {loading && i === turns.length - 1 && !turn.answer && !turn.error && (
+              <div className="chat-bubble-wrap bot">
+                <div className="chat-bubble bot typing">
+                  <span></span><span></span><span></span>
+                </div>
+              </div>
+            )}
+          </div>
+        ))}
         <div ref={bottomRef} />
       </div>
 
@@ -102,7 +146,7 @@ const ChatWindow = () => {
         <textarea
           className="chat-input"
           value={input}
-          onChange={e => setInput(e.target.value)}
+          onChange={(e) => setInput(e.target.value)}
           onKeyDown={handleKeyDown}
           placeholder="Type your message… (Enter to send)"
           rows={1}
@@ -120,9 +164,6 @@ const ChatWindow = () => {
   );
 };
 
-/**
- * Renders answer text, converting **bold** markers to <strong> elements.
- */
 function renderAnswer(text) {
   const parts = text.split(/(\*\*[^*]+\*\*)/g);
   return (
@@ -131,7 +172,6 @@ function renderAnswer(text) {
         if (part.startsWith('**') && part.endsWith('**')) {
           return <strong key={i}>{part.slice(2, -2)}</strong>;
         }
-        // Preserve newlines
         return part.split('\n').map((line, j, arr) => (
           <span key={`${i}-${j}`}>
             {line}

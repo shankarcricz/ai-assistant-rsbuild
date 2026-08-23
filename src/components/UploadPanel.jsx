@@ -2,6 +2,7 @@ import { useState } from 'react';
 import './UploadPanel.css';
 
 const API_BASE = 'http://genai-lb-1254416538.eu-north-1.elb.amazonaws.com';
+const LOCAL_API_BASE = 'http://localhost:8000'
 
 const UploadPanel = () => {
   const [fileType, setFileType] = useState('');
@@ -42,7 +43,7 @@ const UploadPanel = () => {
     setMessage('');
 
     try {
-      const res = await fetch(`${API_BASE}/ingest?fileType=${fileType}`, {
+      const res = await fetch(`${LOCAL_API_BASE}/ingest?fileType=${fileType}`, {
         method: 'POST',
         body: formData,
       });
