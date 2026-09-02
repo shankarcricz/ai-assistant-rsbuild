@@ -117,6 +117,14 @@ const ChatWindow = () => {
                 ))}
               </div>
             )}
+            {
+              turn.webSearch && (
+                <div className="citations-wrap">
+                  <p className="citations-title">Web Search</p>
+                  <p className="citation-chunk">{turn.results}</p>
+                </div>
+              )
+            }
 
             {turn.answer && (
               <div className="answer">
