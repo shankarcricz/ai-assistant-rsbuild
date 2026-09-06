@@ -1,7 +1,14 @@
 .chat-page {
-  padding: 28px 32px;
+  padding: 24px 32px;
   height: calc(100vh - 60px);
   box-sizing: border-box;
   max-width: 800px;
   margin: 0 auto;
+}
+
+@media (max-width: 640px) {
+  .chat-page {
+    padding: 12px;
+    height: calc(100vh - 52px);
+  }
 }

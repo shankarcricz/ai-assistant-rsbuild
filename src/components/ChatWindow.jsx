@@ -6,25 +6,32 @@ const LOCAL_API_BASE = 'http://localhost:8000';
 const ChatWindow = () => {
   const [input, setInput] = useState('');
   const [loading, setLoading] = useState(false);
+  const [approvalRequest, setApprovalRequest] = useState(null);
   const [turns, setTurns] = useState([]); // { query, citations, answer, error }
   const bottomRef = useRef(null);
+
+
+  const format = (input) => {
+    return typeof input==='object' ?  `Node ${input.node_name} is running...`: input?.results
+
+  }
 
   useEffect(() => {
     bottomRef.current?.scrollIntoView({ behavior: 'smooth' });
   }, [turns, loading]);
 
+  const updateLastTurn = (patch) => {
+    setTurns((prev) => {
+      const next = [...prev];
+      next[next.length - 1] = { ...next[next.length - 1], ...patch };
+      return next;
+    });
+  };
+
   async function askQuestion(query) {
     setLoading(true);
     // Add the new turn immediately so the question shows right away
     setTurns((prev) => [...prev, { query, citations: [], answer: '', error: null }]);
-
-    const updateLastTurn = (patch) => {
-      setTurns((prev) => {
-        const next = [...prev];
-        next[next.length - 1] = { ...next[next.length - 1], ...patch };
-        return next;
-      });
-    };
 
     try {
       const res = await fetch(`${LOCAL_API_BASE}/retrieve?query=${encodeURIComponent(query)}`);
@@ -50,12 +57,19 @@ const ChatWindow = () => {
 
             if (payload.type === 'citations') {
               updateLastTurn({ citations: payload.results });
+            } else if (payload.type === 'approval_required') {
+              setApprovalRequest({
+                threadId: payload.thread_id,
+                question: payload.results?.question || 'Would you like me to search the web for this?',
+              });
             } else if (payload.type === 'answer') {
               updateLastTurn({ answer: payload.results.answer });
               setLoading(false);
             } else if (payload.type === 'no_context') {
               updateLastTurn({ answer: payload.results })
               setLoading(false)
+            } else if (payload.type === 'webSearch'){
+              updateLastTurn({webSearch: payload.results})
             }
           }
         }
@@ -63,6 +77,42 @@ const ChatWindow = () => {
     } catch (err) {
       updateLastTurn({ error: 'Something went wrong fetching your answer. Please try again.' });
       setLoading(false);
+    }
+  }
+
+  const [loadingApproved, setLoadingApproved] = useState(false)
+
+  async function respondToApproval(approved) {
+    if (!approvalRequest) return;
+    setLoadingApproved(true)
+    try {
+      const res = await fetch(`${LOCAL_API_BASE}/retrieve/approval`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          thread_id: approvalRequest.threadId,
+          approved,
+        }),
+      });
+
+      if (!res.ok) throw new Error(`Approval request failed: ${res.status}`);
+
+      const payload = await res.json();
+      if (payload.type === 'answer') {
+        updateLastTurn({
+          answer: payload.results?.answer || '',
+          citations: payload.results?.citations || [],
+        });
+      }
+      setApprovalRequest(null);
+      setLoading(false);
+    } catch (err) {
+      updateLastTurn({ error: 'Something went wrong processing your web search choice. Please try again.' });
+      setApprovalRequest(null);
+      setLoading(false);
+    } finally {
+      setApprovalRequest(null)
+      setLoadingApproved(false)
     }
   }
 
@@ -106,29 +156,32 @@ const ChatWindow = () => {
               <div className="chat-bubble user">{turn.query}</div>
             </div>
 
-            {turn.citations.length > 0 && (
-              <div className="citations-wrap">
-                <p className="citations-title">Retrieved Documents</p>
-                {turn.citations.map((citation) => (
-                  <div key={citation.id} className="citation-item">
-                    <span className="citation-source">{citation?.metadata?.source_file}</span>
-                    <p className="citation-chunk">{citation?.document}</p>
+            {(turn.citations.length > 0 || turn.webSearch || turn.answer) && (
+              <div className="assistant-response">
+                {turn.citations.length > 0 && (
+                  <div className="citations-wrap">
+                    <p className="citations-title">Sources from your files</p>
+                    {turn.citations.map((citation) => (
+                      <div key={citation.id} className="citation-item">
+                        <span className="citation-source">{citation?.metadata?.source_file}</span>
+                        <p className="citation-chunk">{citation?.document}</p>
+                      </div>
+                    ))}
                   </div>
-                ))}
-              </div>
-            )}
-            {
-              turn.webSearch && (
-                <div className="citations-wrap">
-                  <p className="citations-title">Web Search</p>
-                  <p className="citation-chunk">{turn.results}</p>
-                </div>
-              )
-            }
+                )}
+                {turn.webSearch && (
+                  <div className="web-search">
+                    <p className="citations-title">Web search</p>
+                    <p className="web-search-chunk">{format(turn.webSearch)}</p>
+                  </div>
+                )}
 
-            {turn.answer && (
-              <div className="answer">
-                <p className="answer-text">{renderAnswer(turn.answer)}</p>
+                {turn.answer && (
+                  <div className="answer">
+                    <p className="citations-title">Answer</p>
+                    <p className="answer-text">{renderAnswer(turn.answer)}</p>
+                  </div>
+                )}
               </div>
             )}
 
@@ -149,6 +202,40 @@ const ChatWindow = () => {
         ))}
         <div ref={bottomRef} />
       </div>
+
+      {approvalRequest && (
+        <div className="approval-backdrop" role="presentation">
+          <div
+            className="approval-modal"
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="approval-title"
+          >
+            <div className="approval-icon" aria-hidden="true">⌕</div>
+            <p className="approval-eyebrow">Web search</p>
+            <h2 id="approval-title">Search the web for this?</h2>
+            <p className="approval-question">{approvalRequest.question}</p>
+            <div className="approval-actions">
+              <button
+                className="approval-btn approval-btn-secondary"
+                onClick={() => respondToApproval(false)}
+                type="button"
+                disabled={loadingApproved}
+              >
+                No, stay here
+              </button>
+              <button
+                className="approval-btn approval-btn-primary"
+                onClick={() => respondToApproval(true)}
+                type="button"
+                disabled={loadingApproved}
+              >
+                `${loadingApproved} ? Processing : Yes, search the web`
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
 
       <div className="chat-input-area">
         <textarea
