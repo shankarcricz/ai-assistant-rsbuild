@@ -2,6 +2,8 @@ import { useState, useRef, useEffect } from 'react';
 import './ChatWindow.css';
 
 const LOCAL_API_BASE = 'http://localhost:8000';
+const API_BASE = 'http://genai-lb-1254416538.eu-north-1.elb.amazonaws.com';
+
 
 const ChatWindow = () => {
   const [input, setInput] = useState('');
@@ -34,7 +36,7 @@ const ChatWindow = () => {
     setTurns((prev) => [...prev, { query, citations: [], answer: '', error: null }]);
 
     try {
-      const res = await fetch(`${LOCAL_API_BASE}/retrieve?query=${encodeURIComponent(query)}`);
+      const res = await fetch(`${API_BASE}/retrieve?query=${encodeURIComponent(query)}`);
       if (!res.ok) throw new Error(`Request failed: ${res.status}`);
 
       const reader = res.body.getReader();

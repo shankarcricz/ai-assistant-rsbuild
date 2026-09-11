@@ -43,7 +43,7 @@ const UploadPanel = () => {
     setMessage('');
 
     try {
-      const res = await fetch(`${LOCAL_API_BASE}/ingest?fileType=${fileType}`, {
+      const res = await fetch(`${API_BASE}/ingest?fileType=${fileType}`, {
         method: 'POST',
         body: formData,
       });
